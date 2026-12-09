@@ -1,0 +1,20 @@
+# 文档、调研与计划不入库
+research/
+*.md
+!LICENSE
+
+# Android / Gradle
+build/
+.gradle/
+.kotlin/
+local.properties
+*.apk
+*.aab
+*.keystore
+*.jks
+.idea/
+*.iml
+.cxx/
+captures/
+.externalNativeBuild/
+.DS_Store
