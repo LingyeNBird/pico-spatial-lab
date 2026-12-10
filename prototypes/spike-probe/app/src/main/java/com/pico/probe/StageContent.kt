@@ -174,8 +174,14 @@ object StageScene {
             gotHead = true
             PLog.ok("收到头部位置：${head.fmt()}（Stage 坐标）")
         }
+        val mode = Probe.sunMode
+        val orbit = Vector3(C.x + 1.2f * cos(time * 0.4f), C.y + 0.9f, C.z + 1.2f * sin(time * 0.4f))
         val from =
-            head ?: Vector3(C.x + 1.2f * cos(time * 0.4f), C.y + 0.9f, C.z + 1.2f * sin(time * 0.4f))
+            when {
+                head == null || mode == 2 -> orbit
+                mode == 1 -> Vector3(head.x, head.y - 0.35f, head.z)
+                else -> head
+            }
         val dir = Probe.sub(C, from) // light travels from you toward the table
         light?.let { Geo.tf(it)?.quaternion = Probe.lookRot(dir) }
         sun?.let {
@@ -196,7 +202,7 @@ object StageScene {
             logT = 1f
             val h = Probe.hmd
             val txt =
-                if (head != null) "头部（Stage 坐标）：${head.fmt()}  → 太阳跟着你"
+                if (head != null) "头部（Stage 坐标）：${head.fmt()}  → 太阳：${listOf("在眼睛", "在胸口（眼下 35 cm）", "自动绕圈")[Probe.sunMode]}"
                 else "头部：没有数据（state=${guard("s") { h?.state }} support=${guard("s") { h?.supportState }}）→ 太阳自动绕圈"
             Probe.ui { Probe.hmdText = txt }
         }

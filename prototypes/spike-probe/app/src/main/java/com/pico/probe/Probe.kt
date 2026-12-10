@@ -32,6 +32,9 @@ object Probe {
     /** Light / camera "look" convention: false = entity looks along -Z, true = along +Z. */
     @Volatile var flipLook = false
 
+    /** Where the sun sits: 0 = at your eyes, 1 = 35 cm below your eyes (chest), 2 = auto orbit (ignores head). */
+    var sunMode by mutableStateOf(1)
+
     /** Set from the panel; Volume B adds a monitor plane showing the Stage camera feed. */
     @Volatile var wantMonitorInB = false
 

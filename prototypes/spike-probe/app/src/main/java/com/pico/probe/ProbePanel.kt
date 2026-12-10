@@ -69,6 +69,12 @@ fun ProbePanel() {
 
         Text("测试 3：Stage 里前方桌上的小景——光从你的位置照过去，影子应随你移动；右侧屏幕是绕桌旋转的实时相机画面", color = Color(0xFF9FC3FF), fontSize = 15.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Btn("太阳：" + listOf("在眼睛", "在胸口", "自动绕圈")[Probe.sunMode] + "（点击切换）") {
+                Probe.sunMode = (Probe.sunMode + 1) % 3
+                PLog.i("太阳位置改为 ${listOf("在眼睛", "在胸口（眼下 35 cm）", "自动绕圈")[Probe.sunMode]}")
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Btn("把相机画面放进 Volume B") { Probe.wantMonitorInB = true }
             Btn(if (Probe.flipLook) "朝向约定：+Z" else "朝向约定：-Z") {
                 Probe.flipLook = !Probe.flipLook
