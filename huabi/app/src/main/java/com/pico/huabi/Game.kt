@@ -28,6 +28,7 @@ object Game {
     var score by mutableIntStateOf(0)
     var lives by mutableIntStateOf(3)
     var insideUi by mutableIntStateOf(0)
+    var atFrameUi by mutableIntStateOf(0)
     var wave by mutableIntStateOf(1)
     var banner by mutableStateOf("")
     var ritualStep by mutableIntStateOf(0) // 1 挂画 2 观深 3 试手
@@ -340,6 +341,7 @@ object Game {
         Fx.tick(dt)
 
         val inside = yao.count { it.inside && !it.dummy }
+        val atFrame = yao.count { !it.dummy && it.inWorld && (it.state == YaoState.PEEK || it.state == YaoState.EMERGE) }
         Painting.setPressure(inside)
         burstShake = maxOf(0f, burstShake - dt)
         val shake = when {
@@ -368,6 +370,7 @@ object Game {
                 lives = lv
                 wave = wv
                 insideUi = inside
+                atFrameUi = atFrame
                 rollUi = r
                 fpsUi = f
                 stats = st
@@ -378,7 +381,6 @@ object Game {
     // ================================================================== spawning
 
     private fun spawnLogic(dt: Float) {
-        if (roll != Roll.OPEN) return
         spawnT -= dt
         if (spawnT > 0f) return
         val w = sWave
@@ -474,7 +476,8 @@ object Game {
                 if (rollT >= dur) {
                     roll = Roll.CLOSED
                     rollT = 0f
-                    closedHold = 1.0f
+                    // a miss jams the scroll a little longer, so spamming it is a gamble
+                    closedHold = if (cutThisRoll == 0) 2.2f else 0.8f
                     seal()
                 }
             }
@@ -519,25 +522,22 @@ object Game {
         HLog.i("铡！妖#${y.id} 半身探出被卷轴截断")
     }
 
+    /** Scores one roll. Only yao cut at the frame count; the ones deeper in are untouched and keep coming. */
     private fun seal() {
-        val inside = yao.filter { it.inside && !it.dummy }
-        val shadows = inside.count { it.shadow } + cutShadows
-        val n = inside.size + cutThisRoll
-        inside.forEach {
-            it.destroy()
-            yao.remove(it)
-        }
+        val n = cutThisRoll
+        val shadows = cutShadows
         if (n <= 0) {
-            say("空卷 · 画中无妖")
-            Sfx.play("seal", Painting.paperEmitter, 0.5f)
+            say("空卷 · 没铡到（卷轴卡住片刻）")
+            Sfx.play("seal", Painting.paperEmitter, 0.4f)
+            HLog.i("空卷：画框边没有妖，画里 ${yao.count { it.inside }} 只不受影响")
             return
         }
         val pts = 10 * n * n + 20 * shadows
         sScore += pts
         Painting.showStamp(true)
         Sfx.play("seal", Painting.paperEmitter)
-        val name = if (n == 1) "封" else "${cn(n)}连封"
-        if (n >= 3) {
+        val name = if (n == 1) "铡" else "${cn(n)}连铡"
+        if (n >= 2) {
             Sfx.play("stamp", Painting.paperEmitter)
             main.post {
                 stamps.add(0, name)
@@ -549,7 +549,7 @@ object Game {
             if (n > bestCombo) bestCombo = n
         }
         say(if (shadows > 0) "$name（含影妖 $shadows）！+$pts" else "$name！+$pts")
-        HLog.ok("封印：$n 只（其中铡 $cutThisRoll）→ +$pts，总分 $sScore")
+        HLog.ok("一卷铡 $n 只 → +$pts，总分 $sScore")
     }
 
     private fun checkBurst() {

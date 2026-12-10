@@ -114,7 +114,7 @@ private fun Header() {
         }
         Column {
             Text("画壁捉妖", color = INK, fontSize = 34.sp, fontWeight = FontWeight.Bold)
-            Text("宜：卷轴封妖　忌：贪", color = INK_SOFT, fontSize = 17.sp)
+            Text("宜：探身即铡　忌：贪多", color = INK_SOFT, fontSize = 17.sp)
         }
     }
 }
@@ -162,14 +162,15 @@ private fun Playing() {
             for (i in 0 until 5) Box(Modifier.size(24.dp).background(if (i < n) VERMILION else PAPER_DARK, CircleShape).border(1.dp, INK_SOFT, CircleShape))
             Text("$n / 5", color = if (n >= 4) VERMILION else INK, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         }
-        val pts = 10 * n * n
+        val f = Game.atFrameUi
+        val pts = 10 * f * f
         Text(
-            if (n == 0) "现在卷轴：空卷" else "现在卷轴：${n}连封 ×$n → +$pts",
-            color = if (n >= 3) VERMILION else INK,
+            if (f == 0) "画框边：没有妖（现在卷 = 空卷）" else "画框边：$f 只 → 现在卷 ${if (f == 1) "铡" else "${f}连铡"} +$pts",
+            color = if (f >= 2) VERMILION else INK,
             fontSize = 22.sp,
             fontWeight = FontWeight.Bold,
         )
-        Text("满 5 只画会被撑破（魂灯 -1）。等得越久越值钱。", color = INK_SOFT, fontSize = 15.sp)
+        Text("只有探出画框的妖会被铡；等几只同时探出再卷更值钱，但等太久它们会爬进房间。画里满 5 只会撑破（魂灯 -1）。", color = INK_SOFT, fontSize = 15.sp)
     }
     // stamps
     if (Game.stamps.isNotEmpty()) {
@@ -182,9 +183,9 @@ private fun Playing() {
             }
         }
     }
-    Text("封妖 ${Game.sealedTotal} · 打回 ${Game.flungTotal} · 最高连封 ${Game.bestCombo}", color = INK_SOFT, fontSize = 15.sp)
+    Text("铡妖 ${Game.sealedTotal} · 打回 ${Game.flungTotal} · 最高连铡 ${Game.bestCombo}", color = INK_SOFT, fontSize = 15.sp)
     Text(
-        "玩法：妖从画深处走来，半身探出时——点画框下方的「画轴」卷起来（铡），或者再等等（画里的妖越多，一卷封得越多）。爬进房间的妖会去吃魂灯：捏住它，朝画里甩回去。",
+        "玩法：妖从画深处一路走到画框边，半身探出、停留一两秒后会爬进房间。趁它探出时点画框下方的「画轴」卷下来——只铡探出的那几只，深处的不受影响。几条道同时有妖探出时一卷连铡，分数按平方算。卷空了画轴会卡住一会儿。爬进房间的妖会去吃魂灯：捏住它，朝画里甩回去。",
         color = INK_SOFT,
         fontSize = 15.sp,
     )
@@ -199,7 +200,7 @@ private fun Playing() {
 private fun Over() {
     Text("魂灯尽灭", color = VERMILION, fontSize = 40.sp, fontWeight = FontWeight.Bold)
     Text("得分 ${Game.score}　（最高 ${Settings.bestScore}）", color = INK, fontSize = 26.sp)
-    Text("封妖 ${Game.sealedTotal} · 打回 ${Game.flungTotal} · 最高连封 ${Game.bestCombo} · 朱印 ${Game.stamps.size}", color = INK_SOFT, fontSize = 17.sp)
+    Text("铡妖 ${Game.sealedTotal} · 打回 ${Game.flungTotal} · 最高连铡 ${Game.bestCombo} · 朱印 ${Game.stamps.size}", color = INK_SOFT, fontSize = 17.sp)
     Btn("再来一局") { Game.restart() }
 }
 
