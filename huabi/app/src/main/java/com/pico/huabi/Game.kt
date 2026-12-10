@@ -134,6 +134,7 @@ object Game {
         Fx.forget()
         Painting.clear()
         Sfx.releaseEmitters()
+        Geo.releaseCaches()
         root = null
         queue.clear()
         changePhase(Phase.NO_STAGE)

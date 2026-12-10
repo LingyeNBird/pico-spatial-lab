@@ -6,6 +6,7 @@ import com.pico.spatial.core.ecs.TransformComponent
 import com.pico.spatial.core.ecs.resource.BlendingMode
 import com.pico.spatial.core.ecs.resource.Material
 import com.pico.spatial.core.ecs.resource.MeshResource
+import com.pico.spatial.core.ecs.resource.Resource
 import com.pico.spatial.core.ecs.resource.UnlitMaterial
 import com.pico.spatial.core.math.Color4
 import com.pico.spatial.core.math.EulerAngles
@@ -58,12 +59,29 @@ object Geo {
         return Color4(a.red + (b.red - a.red) * k, a.green + (b.green - a.green) * k, a.blue + (b.blue - a.blue) * k, 1f)
     }
 
+    /**
+     * Shared resources must be global: a resource created inside one scope (scene build,
+     * an Update tick, a gesture callback) is released when that scope ends, and reusing it
+     * later throws "can't construct ModelComponent with a closed ...". Global resources live
+     * until [releaseCaches] (called after the Stage and its entities are gone).
+     */
+    private fun <T : Resource> cached(map: HashMap<String, T>, key: String, make: () -> T): T =
+        map.getOrPut(key) { make().also { it.toGlobal() } }
+
+    /** Close every cached resource. Only call once no entity uses them any more. */
+    fun releaseCaches() {
+        for (r in unlitCache.values) guard("close material") { r.close() }
+        for (r in meshCache.values) guard("close mesh") { r.close() }
+        unlitCache.clear()
+        meshCache.clear()
+    }
+
     // ---- cached materials (same colour → same material; we never mutate shared ones)
     private val unlitCache = HashMap<String, UnlitMaterial>()
 
     fun unlit(c: Color4): UnlitMaterial {
         val key = "%.3f,%.3f,%.3f".format(c.red, c.green, c.blue)
-        return unlitCache.getOrPut(key) { UnlitMaterial.create(BlendingMode.OPAQUE).apply { setBaseColor(c) } }
+        return cached(unlitCache, key) { UnlitMaterial.create(BlendingMode.OPAQUE).apply { setBaseColor(c) } }
     }
 
     fun unlit(h: String) = unlit(hex(h))
@@ -82,7 +100,7 @@ object Geo {
     // ---- cached meshes
     private val meshCache = HashMap<String, MeshResource>()
 
-    private fun mesh(key: String, f: () -> MeshResource) = meshCache.getOrPut(key) { f() }
+    private fun mesh(key: String, f: () -> MeshResource) = cached(meshCache, key, f)
 
     fun box(x: Float, y: Float, z: Float) = mesh("b$x,$y,$z") { MeshResource.createBox(Vector3(x, y, z), 0f) }
 
