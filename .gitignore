@@ -6,6 +6,7 @@ research/
 # Android / Gradle
 build/
 target/
+dist/
 .gradle/
 .kotlin/
 local.properties
