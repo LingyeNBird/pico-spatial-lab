@@ -1,0 +1,44 @@
+name: pico-cam-bridge
+
+on:
+  push:
+    paths:
+      - "tools/pico-cam-bridge/**"
+      - ".github/workflows/pico-cam-bridge.yml"
+  workflow_dispatch:
+
+env:
+  VIRTUALCAM_REV: 7916dc867b05a1922d101693f7efd27c532437fc
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/checkout@v4
+        with:
+          repository: User0x0100/virtualcam
+          ref: ${{ env.VIRTUALCAM_REV }}
+          path: virtualcam
+
+      - name: Build Media Foundation source DLL
+        working-directory: virtualcam
+        run: cargo build --release -p virtualcam-mf
+
+      - name: Build bridge
+        working-directory: tools/pico-cam-bridge
+        run: cargo build --release --locked
+
+      - name: Package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item tools/pico-cam-bridge/target/release/pico-cam-bridge.exe dist/
+          Copy-Item virtualcam/target/release/virtualcam_mf.dll dist/
+          Copy-Item virtualcam/LICENSE dist/virtualcam-LICENSE.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pico-cam-bridge
+          path: dist
