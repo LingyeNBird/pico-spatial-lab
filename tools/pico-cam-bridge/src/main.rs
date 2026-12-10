@@ -1,27 +1,33 @@
-//! pico-cam-bridge: re-publishes the OBS Virtual Camera as a Windows 11
-//! Media Foundation camera, so MF-only apps (PICO Emulator, Windows Camera)
-//! can use it.
+//! pico-cam-bridge: publishes a camera image as a Windows 11 Media
+//! Foundation camera ("PICO Cam Bridge"), so MF-only apps such as the PICO
+//! Emulator can use it. Image sources: an Android phone camera streamed
+//! directly with the scrcpy server over USB, or the OBS Virtual Camera.
 //!
-//! Usage (double-click = `run`):
-//!   pico-cam-bridge [run]     bridge OBS -> "PICO Cam Bridge" camera
-//!   pico-cam-bridge install   (admin) install the MF source DLL machine-wide
-//!   pico-cam-bridge uninstall (admin) remove the camera and the MF source
-//!   pico-cam-bridge status    show what is installed / registered
+//! Run without arguments (double-click) to reuse the last settings; see
+//! `settings::HELP` for the commands.
+
+#![cfg_attr(not(windows), allow(dead_code))]
 
 mod convert;
 #[cfg(windows)]
 mod obs;
+mod scrcpy;
+mod settings;
 
 #[cfg(windows)]
 fn main() {
-    let cmd = std::env::args().nth(1).unwrap_or_else(|| "run".into());
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let (cmd, rest) = match args.first().map(String::as_str) {
+        Some(c @ ("run" | "obs" | "scrcpy" | "install" | "uninstall" | "status" | "help" | "-h" | "--help")) => (c.to_string(), &args[1..]),
+        _ => ("run".to_string(), &args[..]),
+    };
     let result = match cmd.as_str() {
-        "run" => app::run(),
+        "run" | "obs" | "scrcpy" => app::run(&cmd, rest),
         "install" => app::install(),
         "uninstall" => app::uninstall(),
         "status" => app::status(),
         _ => {
-            println!("用法: pico-cam-bridge [run|install|uninstall|status]");
+            println!("{}", settings::HELP);
             Ok(())
         }
     };
@@ -51,6 +57,8 @@ mod app {
 
     use crate::convert;
     use crate::obs::{ObsQueue, Read};
+    use crate::scrcpy::ScrcpySource;
+    use crate::settings::{HELP, Mode, Settings};
 
     type Res<T = ()> = Result<T, Box<dyn Error>>;
 
@@ -156,6 +164,11 @@ mod app {
             println!("摄像头: {} id={} 状态={:?} 格式={:?}", c.name, c.id, c.health, c.pixel_formats);
         }
         println!("OBS 虚拟摄像机: {}", if ObsQueue::open().is_some() { "正在输出" } else { "未启动" });
+        let path = Settings::file();
+        match std::fs::read_to_string(&path) {
+            Ok(text) => println!("\n设置文件 {}:\n{text}", path.display()),
+            Err(_) => println!("\n还没有设置文件（{}）", path.display()),
+        }
         pause();
         Ok(())
     }
@@ -212,8 +225,101 @@ mod app {
         frame[w * h..].fill(128);
     }
 
-    pub fn run() -> Res {
-        println!("PICO Cam Bridge —— 把 OBS 虚拟摄像机转成 Windows 新接口摄像头");
+    /// Where frames come from.
+    enum Source {
+        Obs { queue: Option<ObsQueue>, last_try: Instant, info: String },
+        Scrcpy(ScrcpySource),
+    }
+
+    impl Source {
+        /// Copies a new frame into `buf` if there is one.
+        fn poll(&mut self, buf: &mut Vec<u8>) -> Option<(u32, u32)> {
+            match self {
+                Source::Obs { queue, last_try, info } => {
+                    if queue.is_none() && last_try.elapsed() > Duration::from_millis(500) {
+                        *last_try = Instant::now();
+                        *queue = ObsQueue::open();
+                        if queue.is_none() {
+                            *info = "OBS 虚拟摄像机未启动".into();
+                        }
+                    }
+                    match queue.as_mut()?.read_latest(buf) {
+                        Read::Frame { width, height, interval_100ns } => {
+                            let fps = if interval_100ns > 0 { 10_000_000.0 / interval_100ns as f64 } else { 0.0 };
+                            *info = format!("OBS {width}x{height} {fps:.0}fps");
+                            Some((width, height))
+                        }
+                        Read::NoNewFrame => None,
+                        Read::Stopped => {
+                            *queue = None; // release the mapping so OBS can restart
+                            *info = "OBS 虚拟摄像机已停止".into();
+                            None
+                        }
+                    }
+                }
+                Source::Scrcpy(s) => s.poll(buf),
+            }
+        }
+
+        fn status(&self) -> String {
+            match self {
+                Source::Obs { info, .. } => info.clone(),
+                Source::Scrcpy(s) => format!("手机 {}", s.status()),
+            }
+        }
+    }
+
+    fn open_source(cmd: &str, rest: &[String]) -> Res<Source> {
+        let path = Settings::file();
+        let mut settings = Settings::load(&path);
+        match cmd {
+            "obs" => settings.mode = Some(Mode::Obs),
+            "scrcpy" => settings.mode = Some(Mode::Scrcpy),
+            _ => {}
+        }
+        if !rest.is_empty() {
+            settings.apply_args(rest)?;
+            if settings.mode.is_none() {
+                settings.mode = Some(Mode::Scrcpy);
+            }
+        }
+        let mode = settings.mode.unwrap_or(if settings.resolve_scrcpy_dir().is_some() { Mode::Scrcpy } else { Mode::Obs });
+        let source = match mode {
+            Mode::Obs => {
+                println!("画面来源: OBS 虚拟摄像机");
+                Source::Obs {
+                    queue: None,
+                    last_try: Instant::now() - Duration::from_secs(10),
+                    info: "等待 OBS…".into(),
+                }
+            }
+            Mode::Scrcpy => {
+                let dir = settings
+                    .resolve_scrcpy_dir()
+                    .ok_or_else(|| format!("找不到 scrcpy。第一次请用 --dir 指定 scrcpy 的解压目录，例如:\n  pico-cam-bridge scrcpy --dir D:\\tools\\scrcpy-win64-v5.0.1\n\n{HELP}"))?;
+                settings.scrcpy_dir = Some(dir.clone());
+                let opts = settings.scrcpy_options(dir);
+                let version = opts.validate()?;
+                println!(
+                    "画面来源: 手机摄像头（scrcpy {version}，{} {}fps{}{}）",
+                    opts.size,
+                    opts.fps,
+                    if opts.high_speed { "，高速模式" } else { "" },
+                    opts.camera_id.as_ref().map(|c| format!("，摄像头 {c}")).unwrap_or_default()
+                );
+                println!("请确认手机已用 USB 连接并允许了 USB 调试。scrcpy 窗口和 OBS 都不需要再开。");
+                Source::Scrcpy(ScrcpySource::start(opts, version))
+            }
+        };
+        settings.mode = Some(mode);
+        if let Err(e) = settings.save(&path) {
+            println!("提示: 没能保存设置到 {}（{e}）", path.display());
+        }
+        Ok(source)
+    }
+
+    pub fn run(cmd: &str, rest: &[String]) -> Res {
+        println!("PICO Cam Bridge —— 把手机摄像头 / OBS 画面变成 Windows 新接口摄像头");
         println!("关闭这个窗口即停止。\n");
 
         if !source_installed() {
@@ -224,22 +330,21 @@ mod app {
             }
         }
 
+        let mut source = open_source(cmd, rest)?;
         let mgr = manager()?;
         let id = ensure_camera(&mgr)?;
         let mut cam_fmt = default_format();
         let mut cam: VirtualCamera = mgr.open(id, cam_fmt)?;
 
-        let mut obs: Option<ObsQueue> = None;
-        let mut obs_buf: Vec<u8> = Vec::new();
+        let mut src_buf: Vec<u8> = Vec::new();
         let mut bridge = vec![0u8; convert::nv12_size(WIDTH, HEIGHT)];
         let mut out: Vec<u8> = Vec::new();
 
         let started = Instant::now();
-        let mut last_obs_try = Instant::now() - Duration::from_secs(10);
+        let mut last_frame = Instant::now() - Duration::from_secs(10);
         let mut last_pattern = Instant::now() - Duration::from_secs(10);
         let mut last_report = Instant::now();
         let (mut frames_in, mut frames_out) = (0u32, 0u32);
-        let mut obs_info = String::from("未启动");
 
         loop {
             // Follow the consumer's format choice.
@@ -250,35 +355,20 @@ mod app {
                 cam_fmt = req;
             }
 
-            if obs.is_none() && last_obs_try.elapsed() > Duration::from_millis(500) {
-                last_obs_try = Instant::now();
-                obs = ObsQueue::open();
-            }
-
             let mut have_frame = false;
-            if let Some(q) = obs.as_mut() {
-                match q.read_latest(&mut obs_buf) {
-                    Read::Frame { width, height, interval_100ns } => {
-                        frames_in += 1;
-                        let fps = if interval_100ns > 0 { 10_000_000.0 / interval_100ns as f64 } else { 0.0 };
-                        obs_info = format!("{width}x{height} {fps:.0}fps");
-                        if width == WIDTH && height == HEIGHT {
-                            bridge.copy_from_slice(&obs_buf);
-                        } else {
-                            convert::scale_nv12(&obs_buf, width, height, &mut bridge, WIDTH, HEIGHT);
-                        }
-                        have_frame = true;
-                    }
-                    Read::NoNewFrame => {}
-                    Read::Stopped => {
-                        obs = None; // release the mapping so OBS can restart
-                        obs_info = "已停止".into();
-                    }
+            if let Some((width, height)) = source.poll(&mut src_buf) {
+                frames_in += 1;
+                last_frame = Instant::now();
+                if width == WIDTH && height == HEIGHT {
+                    bridge.copy_from_slice(&src_buf);
+                } else {
+                    convert::scale_nv12(&src_buf, width, height, &mut bridge, WIDTH, HEIGHT);
                 }
-            } else if last_pattern.elapsed() >= Duration::from_millis(1000 / FPS as u64) {
+                have_frame = true;
+            } else if last_frame.elapsed() > Duration::from_secs(1) && last_pattern.elapsed() >= Duration::from_millis(1000 / FPS as u64) {
+                // No live image: show the test pattern so the camera is visibly alive.
                 last_pattern = Instant::now();
                 test_pattern(&mut bridge, started.elapsed().as_secs_f32());
-                obs_info = "未启动（正在输出测试画面）".into();
                 have_frame = true;
             }
 
@@ -295,14 +385,16 @@ mod app {
                     }
                 }
             } else {
-                std::thread::sleep(Duration::from_millis(2));
+                std::thread::sleep(Duration::from_millis(1));
             }
 
             if last_report.elapsed() >= Duration::from_secs(2) {
                 let secs = last_report.elapsed().as_secs_f32();
                 let consumer = if cam.is_ready().unwrap_or(false) { "有程序正在使用" } else { "暂无程序使用" };
+                let live = if last_frame.elapsed() > Duration::from_secs(1) { "（无画面，输出测试图）" } else { "" };
                 print!(
-                    "\rOBS: {obs_info} | 收 {:.0} 帧/秒 | 发 {:.0} 帧/秒 | 摄像头: {consumer} ({:?})        ",
+                    "\r{}{live} | 收 {:.0} 帧/秒 | 发 {:.0} 帧/秒 | 摄像头: {consumer} ({:?})        ",
+                    source.status(),
                     frames_in as f32 / secs,
                     frames_out as f32 / secs,
                     cam_fmt.pixel_format

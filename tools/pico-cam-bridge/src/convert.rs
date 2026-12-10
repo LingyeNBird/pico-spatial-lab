@@ -70,6 +70,24 @@ pub fn nv12_to_i420(src: &[u8], width: u32, height: u32, dst: &mut [u8]) {
     }
 }
 
+/// Planar I420 with arbitrary row strides (decoder output) -> tight NV12.
+#[allow(clippy::too_many_arguments)]
+pub fn i420_strided_to_nv12(y: &[u8], u: &[u8], v: &[u8], y_stride: usize, u_stride: usize, v_stride: usize, width: u32, height: u32, dst: &mut [u8]) {
+    let (w, h) = (width as usize, height as usize);
+    for row in 0..h {
+        dst[row * w..row * w + w].copy_from_slice(&y[row * y_stride..row * y_stride + w]);
+    }
+    let uv = &mut dst[w * h..];
+    for row in 0..h / 2 {
+        let (u_row, v_row) = (&u[row * u_stride..], &v[row * v_stride..]);
+        let out = &mut uv[row * w..row * w + w];
+        for x in 0..w / 2 {
+            out[x * 2] = u_row[x];
+            out[x * 2 + 1] = v_row[x];
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -106,6 +124,17 @@ mod tests {
         let mut dst = [0; 8];
         nv12_to_yuy2(&src, 2, 2, &mut dst);
         assert_eq!(dst, [10, 100, 11, 200, 12, 100, 13, 200]);
+    }
+
+    #[test]
+    fn strided_i420_to_nv12() {
+        // 2x2 image, Y stride 4, chroma stride 3 (padding bytes = 99).
+        let y = [1, 2, 99, 99, 3, 4, 99, 99];
+        let u = [50, 99, 99];
+        let v = [60, 99, 99];
+        let mut dst = [0; 6];
+        i420_strided_to_nv12(&y, &u, &v, 4, 3, 3, 2, 2, &mut dst);
+        assert_eq!(dst, [1, 2, 3, 4, 50, 60]);
     }
 
     #[test]
