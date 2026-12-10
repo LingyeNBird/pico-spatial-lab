@@ -150,6 +150,7 @@ object StageScene {
         c.components.set(cap)
         cap.setPerspectiveCameraParameters(45f, 640f / 360f, 0.02f, 20f)
         cap.backgroundColor = Color4(0.08f, 0.10f, 0.16f, 1f)
+        cap.shadowingEnabled = true // off by default: the feed had no shadows
         cap.filterMode = SceneCaptureFilterMode.EXCLUDE_RENDER_LIST
         cap.addEntityToRenderList(monitor, true)
         val ok = cap.setColorRenderTarget(tex)
