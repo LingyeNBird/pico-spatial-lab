@@ -1,12 +1,12 @@
 ﻿<#
 把 WSL 里构建好的 APK 复制到本项目下的相对目录（默认 apk\），文件名用工程名，例如 apk\huabi.apk。
 
-用法（在项目根目录或任意位置运行都可以）:
-  tools\fetch-apk.cmd                         用已保存的设置拉取全部 APK
-  tools\fetch-apk.cmd huabi                   只拉名字里带 huabi 的
-  tools\fetch-apk.cmd -WslRoot <路径>         指定并保存 WSL 里的项目根目录，例如
+用法（在 PowerShell 里，于项目根目录运行）:
+  .\tools\fetch-apk.ps1                         用已保存的设置拉取全部 APK
+  .\tools\fetch-apk.ps1 huabi                   只拉名字里带 huabi 的
+  .\tools\fetch-apk.ps1 -WslRoot <路径>         指定并保存 WSL 里的项目根目录，例如
                                               \\wsl.localhost\<发行版>\home\<用户>\app\pico
-  tools\fetch-apk.cmd -Out <相对路径>         指定并保存输出目录（相对项目根目录）
+  .\tools\fetch-apk.ps1 -Out <相对路径>         指定并保存输出目录（相对项目根目录）
 设置保存在 tools\fetch-apk.cfg（不入库）。
 #>
 param(
@@ -37,7 +37,7 @@ if ($changed) {
     Write-Host "已保存设置: $cfgPath"
 }
 if (-not $cfg['wsl_root']) {
-    throw "还没指定 WSL 项目路径。第一次请运行: tools\fetch-apk.cmd -WslRoot \\wsl.localhost\<发行版>\<项目路径>"
+    throw "还没指定 WSL 项目路径。第一次请运行: .\tools\fetch-apk.ps1 -WslRoot \\wsl.localhost\<发行版>\<项目路径>"
 }
 $root = $cfg['wsl_root']
 if (-not (Test-Path -LiteralPath $root)) { throw "访问不到 WSL 路径: $root（WSL 是否在运行？路径是否正确？）" }
